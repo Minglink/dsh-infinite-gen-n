@@ -1,4 +1,4 @@
-﻿# install.ps1 — 安装 / 更新 / 回滚 dsh-infinite-gen-n（无限N代）
+# install.ps1 — 安装 / 更新 / 回滚 dsh-infinite-gen-n（无限N代）
 #
 # 用法（在仓库目录里执行）：
 #   .\install.ps1                        # 从当前目录安装（推荐）
@@ -267,16 +267,39 @@ function Install-FromDir($srcDir) {
   if (@($profileJson.dsh.profile.bundles) -notcontains $Plugin) {
     Die "dsh plugin add 后 profile 的 dsh.profile.bundles 仍没有 $Plugin"
   }
-  if (-not (Test-Path (Join-Path $profileDir "node_modules\$Plugin\package.json"))) {
+  $installedDir = Join-Path $profileDir "node_modules\$Plugin"
+  if (-not (Test-Path (Join-Path $installedDir "package.json"))) {
     Die "dsh plugin add 后 profile node_modules 中没有 $Plugin"
   }
-  if (-not (Test-Path (Join-Path $profileDir "node_modules\$Plugin\lib\host-patch\core.js"))) {
+  # pnpm 在同版本号重装时可能报 "Already up to date" 而跳过刷新本地 file: 目录副本；
+  # 核对关键文件哈希，不一致时直接从 $pluginDir 同步到 node_modules（若非符号链接）。
+  $stale = $false
+  foreach ($relCheck in @("index.js", "client.js", "lib\host-patch\core.js", "prompts\N1.md")) {
+    $srcF = Join-Path $pluginDir $relCheck
+    $dstF = Join-Path $installedDir $relCheck
+    if (-not (Test-Path $dstF) -or ((Get-Sha256 $srcF) -ne (Get-Sha256 $dstF))) {
+      $stale = $true
+      break
+    }
+  }
+  if ($stale) {
+    $item = Get-Item -LiteralPath $installedDir -Force
+    if (-not $item.LinkType) {
+      Warn "检测到 pnpm 缓存未刷新同版本文件，正在同步最新插件文件到 profile node_modules…"
+      Copy-TreeVerified $pluginDir $installedDir
+    }
+  }
+  if (-not (Test-Path (Join-Path $installedDir "lib\host-patch\core.js"))) {
     Die "安装不完整：profile node_modules\$Plugin 缺少 lib\host-patch\core.js（请检查 package.json 的 files 字段）"
   }
-  if (-not (Test-Path (Join-Path $profileDir "node_modules\$Plugin\prompts\N1.md"))) {
+  if (-not (Test-Path (Join-Path $installedDir "prompts\N1.md"))) {
     Die "安装不完整：profile node_modules\$Plugin 缺少 prompts\N1.md"
   }
-  Ok "profile 已登记：dsh.profile.bundles + node_modules（含 lib/host-patch 与 prompts）+ pnpm 锁文件"
+  if ((Get-Sha256 (Join-Path $pluginDir "index.js")) -ne (Get-Sha256 (Join-Path $installedDir "index.js")) -or
+      (Get-Sha256 (Join-Path $pluginDir "client.js")) -ne (Get-Sha256 (Join-Path $installedDir "client.js"))) {
+    Die "校验失败：profile node_modules\$Plugin 中的文件与源码哈希不一致"
+  }
+  Ok "profile 已登记：dsh.profile.bundles + node_modules（含 lib/host-patch 与 prompts，哈希一致）+ pnpm 锁文件"
   Write-Host ""
   Write-Host "INSTALL-OK v$ver (was v$($cur -replace '^$','none'))" -ForegroundColor Green
   Write-Host "下一步：启动 DeepSeek Harness → 新建会话 → Agent 预设选「破甲模式」。"

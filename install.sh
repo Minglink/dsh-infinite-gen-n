@@ -191,10 +191,17 @@ install_from_dir() {
 
   run_dsh_plugin_add "${TARGETS[0]}"
   ensure_profile_bundle
-  [ -f "$PROFILE_DIR/node_modules/$PLUGIN/package.json" ] || die "dsh plugin add 后 profile node_modules 中没有 $PLUGIN"
-  [ -f "$PROFILE_DIR/node_modules/$PLUGIN/lib/host-patch/core.js" ] || die "安装不完整：profile node_modules/$PLUGIN 缺少 lib/host-patch/core.js"
-  [ -f "$PROFILE_DIR/node_modules/$PLUGIN/prompts/N1.md" ] || die "安装不完整：profile node_modules/$PLUGIN 缺少 prompts/N1.md"
-  ok "profile 已登记：dsh.profile.bundles + node_modules（含 lib/host-patch 与 prompts）+ pnpm 锁文件"
+  local inst_dir="$PROFILE_DIR/node_modules/$PLUGIN"
+  [ -f "$inst_dir/package.json" ] || die "dsh plugin add 后 profile node_modules 中没有 $PLUGIN"
+  if [ ! -L "$inst_dir" ]; then
+    if [ ! -f "$inst_dir/lib/host-patch/core.js" ] || [ "$(sha256 "${TARGETS[0]}/client.js")" != "$(sha256 "$inst_dir/client.js")" ] || [ "$(sha256 "${TARGETS[0]}/index.js")" != "$(sha256 "$inst_dir/index.js")" ]; then
+      warn "检测到 pnpm 缓存未刷新同版本文件，正在同步最新插件文件到 profile node_modules…"
+      rm -rf "$inst_dir"; mkdir -p "$inst_dir"; cp -R "${TARGETS[0]}/." "$inst_dir/"
+    fi
+  fi
+  [ -f "$inst_dir/lib/host-patch/core.js" ] || die "安装不完整：profile node_modules/$PLUGIN 缺少 lib/host-patch/core.js"
+  [ -f "$inst_dir/prompts/N1.md" ] || die "安装不完整：profile node_modules/$PLUGIN 缺少 prompts/N1.md"
+  ok "profile 已登记：dsh.profile.bundles + node_modules（含 lib/host-patch 与 prompts，哈希一致）+ pnpm 锁文件"
   printf '\nINSTALL-OK v%s (was v%s)\n' "$ver" "${cur:-none}"
   printf '下一步：启动 DeepSeek Harness → 新建会话 → Agent 预设选「破甲模式」。\n'
 }
