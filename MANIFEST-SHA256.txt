@@ -27,7 +27,7 @@ ce1321ecb003a0d3595ff8140d6f5740829aba9f086e4d343171e6b91a91fb6b  16684  lib/hos
 49a7c72d99b41128d50a105af7d7c4138654f2e9a4513a62fd535e1653dda2b7  3268  lib/host-patch/capability-protocol.js
 7d8fb22d081bacace46aad379696671dbd528cd6b94119f1f3f39eb78cd47a86  3067  lib/host-patch/child-process-hide.mjs
 59bc1ada5a88065ec8932978aa3a457f02f113f84b1602cb7194f2d952f5b61a  11607  lib/host-patch/continue-retry.js
-fd26ae2e5d76ac26462d023b3a2e9b5116687e42f5f966ef8c0f20e5eb384e9e  341463  lib/host-patch/core.js
+7d1e819a1fb2f01f74e7cfe37ebb42b8ea90d772f9f33920a28dd33926f9ae86  352485  lib/host-patch/core.js
 f58cde33cb6b082a90b4046c8703e1d0a6aeb19e5c0caee954bb59a15cb02f1b  74162  lib/host-patch/desktop.js
 fa908869d923fa404845a239bc3d313e0ab56dce54aefa729bc0658a3d709efc  1740  lib/host-patch/drill-grant.js
 c6534d8c234d607b6330226203d79f4c3b1d538ea15c6acaaa631b72fe1991ff  16061  lib/host-patch/extract-asar.js
