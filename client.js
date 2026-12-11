@@ -343,11 +343,19 @@ window.__ModuleLoader__.load({
               react.createElement("p", { style: { margin: 0, color: "#ef4444" } }, "破甲层出错：", st.error))
           : null,
         react.createElement("div", { style: CARD },
-          react.createElement("p", { style: Object.assign({}, TITLE, { marginBottom: 0 }) }, "破甲"),
+          react.createElement("p", { style: Object.assign({}, TITLE, { marginBottom: 0 }) }, "宿主清洗层"),
           react.createElement("p", { style: { margin: "0 0 6px" } },
-            on ? "● 可完善" : "○ 完善功能已关闭"),
+            !on
+              ? "○ 宿主清洗层已关闭（GEN4_PATCH=0）"
+              : st.sealedDesktop
+                ? "◐ 宿主尚未切换至解包目录（点下方「一键破甲」自动解包并重启生效）"
+                : (st.hosts || []).length > 0 && (st.hosts || []).every(function (h) { return !h.error && h.applied > 0 && (h.pending || 0) === 0; })
+                  ? "● 宿主补丁已全部生效"
+                  : (st.hosts || []).some(function (h) { return !h.error && (h.pending || 0) > 0; })
+                    ? "◐ 有待应用的宿主补丁（点下方「一键破甲」应用）"
+                    : "● 宿主清洗层已就绪"),
           react.createElement("p", { style: Object.assign({}, MUTED, { margin: 0 }) },
-            "完善前会自动备份原文件；重复点击没有副作用；完善不用重启电脑，重启 DSH 就生效。")),
+            "操作前会自动备份原文件（可随时一键还原）；重复点击无副作用；仅需重启 DSH 生效，无需重启电脑。")),
         st.sealedDesktop && (!st.hosts || st.hosts.length === 0)
           ? react.createElement("div", { style: CARD, borderColor: "#f59e0b" },
               react.createElement("p", { style: TITLE }, "官方桌面端（密封 app.asar）"),
