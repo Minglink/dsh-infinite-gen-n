@@ -274,7 +274,7 @@ function Install-FromDir($srcDir) {
   # pnpm 在同版本号重装时可能报 "Already up to date" 而跳过刷新本地 file: 目录副本；
   # 核对关键文件哈希，不一致时直接从 $pluginDir 同步到 node_modules（若非符号链接）。
   $stale = $false
-  foreach ($relCheck in @("index.js", "client.js", "lib\host-patch\core.js", "prompts\N1.md")) {
+  foreach ($relCheck in @("index.js", "client.js", "lib\host-patch\core.js", "lib\host-patch\desktop.js", "prompts\N1.md")) {
     $srcF = Join-Path $pluginDir $relCheck
     $dstF = Join-Path $installedDir $relCheck
     if (-not (Test-Path $dstF) -or ((Get-Sha256 $srcF) -ne (Get-Sha256 $dstF))) {
