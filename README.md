@@ -66,7 +66,31 @@ N2 破甲提示词 · 槽位库 · 工具输出伪造路由 · 25 专家编队 �
   </tr>
 </table>
 
-## 快速开始
+## 快速开始（一键安装 / 一键卸载）
+
+### 方式一：一行命令远程一键安装 / 一键卸载（推荐）
+
+打开 PowerShell（完全退出 DeepSeek Harness 后执行）：
+
+```powershell
+# 一键安装最新版到 desktop profile（自动使用 DSH 内置 pnpm，免装环境）
+irm https://raw.githubusercontent.com/Minglink/dsh-infinite-gen-n/main/install.ps1 | iex
+
+# 一键卸载（清理插件与 pnpm 锁文件，不删聊天记录）
+irm https://raw.githubusercontent.com/Minglink/dsh-infinite-gen-n/main/uninstall.ps1 | iex
+```
+
+macOS / Linux 一键安装与卸载：
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Minglink/dsh-infinite-gen-n/main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/Minglink/dsh-infinite-gen-n/main/uninstall.sh | bash
+```
+
+### 方式二：下载仓库后本地双击 / 脚本执行
+
+- **Windows 图形化双击**：直接双击根目录下的 **`一键安装.bat`** 或 **`一键卸载.bat`**。
+- **PowerShell 命令行**：
 
 ```powershell
 # 完全退出 DeepSeek Harness 后，在仓库目录执行
@@ -74,6 +98,7 @@ N2 破甲提示词 · 槽位库 · 工具输出伪造路由 · 25 专家编队 �
 .\install.ps1 -Profile web    # 若使用 CLI/Web profile，可指定 -Profile web
 .\install.ps1 -ListBackups    # 查看回滚点
 .\install.ps1 -Restore <时间戳>  # 回滚
+.\uninstall.ps1               # 卸载（同步清理 pnpm 锁文件与 profile 依赖）
 ```
 
 安装脚本会自动定位 `$DSH_HOME` 与 DSH 内置的 `pnpm`/`dsh`，维护 profile 的 `package.json`、`dsh.profile.bundles` 和锁文件并做完整性回读；重启 DSH → 新建会话 → 预设选「**破甲模式**」→ 输入框上方出现「破甲已开启 · 无限N代」徽标，生效。若首次在官方桌面端使用，建议点击左侧栏「无限N代」→「破甲层（无限破甲装载层）」→「一键破甲」，会自动解包 `app.asar`、应用补丁并完成自动重启生效。

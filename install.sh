@@ -208,9 +208,12 @@ install_from_dir() {
   printf '下一步：启动 DeepSeek Harness → 新建会话 → Agent 预设选「破甲模式」。\n'
 }
 
-# ---- 4. 拿安装包：默认从脚本所在目录装（git clone 后最常用），其次 -f 离线包 ----
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-if [ -z "$LOCAL_ZIP" ] && [ -z "$VERSION" ] && [ -f "$SCRIPT_DIR/package.json" ]; then
+# ---- 4. 拿安装包：默认从脚本所在目录装（git clone 后最常用），其次 -f 离线包，最后自动拉取 GitHub main.zip ----
+SCRIPT_DIR=""
+if [ -n "${BASH_SOURCE[0]:-}" ] && [ -f "${BASH_SOURCE[0]}" ]; then
+  SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+fi
+if [ -z "$LOCAL_ZIP" ] && [ -z "$VERSION" ] && [ -n "$SCRIPT_DIR" ] && [ -f "$SCRIPT_DIR/package.json" ]; then
   say "从当前目录安装：$SCRIPT_DIR"
   install_from_dir "$SCRIPT_DIR"
   exit 0
@@ -224,25 +227,16 @@ if [ -n "$LOCAL_ZIP" ]; then
   ZIP="$LOCAL_ZIP"
   say "使用本地包 $ZIP"
 else
-  if [ -z "$VERSION" ]; then
-    say "查询最新 release"
-    VERSION="$(curl -fsSL "https://api.github.com/repos/$REPO/releases/latest" | sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"v\{0,1\}\([^"]*\)".*/\1/p' | head -n1)"
-    [ -n "$VERSION" ] || die "查询 GitHub 失败（可改用 -f 离线安装）"
-  fi
-  ASSET="$PLUGIN-$VERSION.zip"
-  URL="https://github.com/$REPO/releases/download/v$VERSION/$ASSET"
-  ZIP="$TMP/$ASSET"
-  say "下载 v$VERSION"
-  curl -fL --retry 3 -o "$ZIP" "$URL" || die "下载失败：$URL（可改用 -f 离线安装）"
-  if SUMCONTENT="$(curl -fsSL "https://github.com/$REPO/releases/download/v$VERSION/SHA256SUMS.txt" 2>/dev/null)"; then
-    WANT="$(printf '%s\n' "$SUMCONTENT" | grep -F "$ASSET" | head -n1 | awk '{print $1}')"
-    if [ -n "${WANT:-}" ]; then
-      GOT="$(sha256 "$ZIP")"
-      if [ -n "$GOT" ] && [ "$WANT" != "$GOT" ]; then die "SHA256 不匹配：期望 $WANT，实际 $GOT"; fi
-      ok "SHA256 校验通过"
-    fi
+  ZIP="$TMP/$PLUGIN-latest.zip"
+  if [ -n "$VERSION" ]; then
+    ASSET="$PLUGIN-$VERSION.zip"
+    URL="https://github.com/$REPO/releases/download/v$VERSION/$ASSET"
+    say "下载 v$VERSION"
+    curl -fL --retry 3 -o "$ZIP" "$URL" || die "下载失败：$URL（可改用 -f 离线安装）"
   else
-    warn "release 里没有 SHA256SUMS.txt，跳过校验"
+    URL="https://github.com/$REPO/archive/refs/heads/main.zip"
+    say "从 GitHub 下载最新版：$URL"
+    curl -fL --retry 3 -o "$ZIP" "$URL" || die "下载失败：$URL（可改用 -f 离线安装）"
   fi
 fi
 

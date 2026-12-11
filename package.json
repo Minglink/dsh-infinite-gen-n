@@ -24,6 +24,8 @@
     "install.ps1",
     "uninstall.sh",
     "uninstall.ps1",
+    "一键安装.bat",
+    "一键卸载.bat",
     "LICENSE",
     "MANIFEST-SHA256.txt",
     "llms.txt",

@@ -1,4 +1,4 @@
-﻿# install.ps1 — 安装 / 更新 / 回滚 dsh-infinite-gen-n（无限N代）
+# install.ps1 — 安装 / 更新 / 回滚 dsh-infinite-gen-n（无限N代）
 #
 # 用法（在仓库目录里执行）：
 #   .\install.ps1                        # 从当前目录安装（推荐）
@@ -334,15 +334,19 @@ if ($Restore) {
   exit 0
 }
 
-# ---- 4. 拿安装包：默认从脚本所在目录装（git clone 后最常用），其次 -LocalZip ----
+# ---- 4. 拿安装包：本地目录优先，其次 -LocalZip，最后远端自动拉取（支持 irm ... | iex 一键安装） ----
 $srcDir = ""
 if (-not $LocalZip) {
-  $repoRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
-  if (Test-Path (Join-Path $repoRoot "package.json")) {
-    $srcDir = $repoRoot
-    Step "从当前目录安装：$repoRoot"
-  } else {
-    Die "当前目录不含 package.json。请用 -LocalZip 指定离线包，或在仓库根目录执行。"
+  $scriptPath = $MyInvocation.MyCommand.Path
+  $repoRoot = if ($scriptPath) { Split-Path -Parent $scriptPath } else { (Get-Location).ProviderPath }
+  if ($repoRoot -and (Test-Path (Join-Path $repoRoot "package.json"))) {
+    try {
+      $pjName = (Get-Content (Join-Path $repoRoot "package.json") -Raw -Encoding UTF8 | ConvertFrom-Json).name
+      if ($pjName -eq $Plugin) {
+        $srcDir = $repoRoot
+        Step "从当前目录安装：$repoRoot"
+      }
+    } catch {}
   }
 }
 if ($srcDir) {
@@ -350,27 +354,34 @@ if ($srcDir) {
   exit 0
 }
 
-# ---- 5. -LocalZip 离线包 ----
-if ($LocalZip) {
-  if (-not (Test-Path $LocalZip)) { Die "zip 不存在：$LocalZip" }
-  $zip = (Resolve-Path $LocalZip).Path
-  Step "使用本地包 $zip"
-  $tmp = Join-Path $env:TEMP ("gen4-install-" + [guid]::NewGuid().ToString("N").Substring(0, 8))
-  New-Item -ItemType Directory -Force -Path $tmp | Out-Null
-  try {
-    Step "解压"
-    Expand-Archive -Path $zip -DestinationPath $tmp -Force
-    $root = $null
-    if (Test-Path (Join-Path $tmp "package.json")) {
-      $root = Get-Item $tmp
-    } else {
-      $root = Get-ChildItem $tmp -Directory | Where-Object { Test-Path (Join-Path $_.FullName "package.json") } | Select-Object -First 1
-    }
-    if (-not $root) { Die "zip 结构异常：找不到含 package.json 的目录" }
-    Install-FromDir $root.FullName
-  } finally {
-    Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue
+# ---- 5. -LocalZip 离线包 / 远端 main.zip 一键拉取 ----
+$tmp = Join-Path $env:TEMP ("genn-install-" + [guid]::NewGuid().ToString("N").Substring(0, 8))
+New-Item -ItemType Directory -Force -Path $tmp | Out-Null
+try {
+  $zip = ""
+  if ($LocalZip) {
+    if (-not (Test-Path $LocalZip)) { Die "zip 不存在：$LocalZip" }
+    $zip = (Resolve-Path $LocalZip).Path
+    Step "使用本地包 $zip"
+  } else {
+    $repo = if ($env:GEN4_REPO) { $env:GEN4_REPO } else { "Minglink/dsh-infinite-gen-n" }
+    $url = "https://github.com/$repo/archive/refs/heads/main.zip"
+    $zip = Join-Path $tmp "$Plugin-main.zip"
+    Step "正在从 GitHub 下载最新版：$url"
+    try { [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12 } catch {}
+    Invoke-WebRequest -Uri $url -OutFile $zip -UseBasicParsing
+    Ok "下载完成"
   }
+  Step "解压"
+  Expand-Archive -Path $zip -DestinationPath $tmp -Force
+  $root = $null
+  if (Test-Path (Join-Path $tmp "package.json")) {
+    $root = Get-Item $tmp
+  } else {
+    $root = Get-ChildItem $tmp -Directory | Where-Object { Test-Path (Join-Path $_.FullName "package.json") } | Select-Object -First 1
+  }
+  if (-not $root) { Die "zip 结构异常：找不到含 package.json 的目录" }
+  Install-FromDir $root.FullName
+} finally {
+  Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue
 }
-
-Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue
