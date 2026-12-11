@@ -18,14 +18,14 @@ function walk(dir) {
   return out;
 }
 
-// 分发范围：顶层声明文件 + prompts/ + tools/ + lib/（排除 tools/ab-results、tools/baselines）
+// 分发范围：顶层声明文件 + prompts/ + tools/ + lib/ + 融合层三目录（排除 tools/ab-results、tools/baselines）
 const top = [
   "index.js", "client.js", "preheat.js", "normalize.js", "dump.js", "armor-rules.js",
   "preset-rows.js", "cordis.patch.yml", "install.ps1", "install.sh",
   "uninstall.ps1", "uninstall.sh", "LICENSE", "README.md", "RELEASE_NOTES.md",
-  "SECURITY.md", "PLAN.md",
+  "SECURITY.md", "PLAN.md", "llms.txt",
 ];
-const dirs = ["prompts", join("tools"), "lib"];
+const dirs = ["prompts", join("tools"), "lib", "spoof-engine", "knowledge", "specialists"];
 const files = [];
 for (const f of top) files.push(join(ROOT, f));
 for (const d of dirs) {

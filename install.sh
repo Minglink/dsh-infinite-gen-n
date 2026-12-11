@@ -142,7 +142,7 @@ if [ -n "$RESTORE" ]; then
 fi
 
 install_from_dir() {
-  local src="$1" ver cur t v s rel dest stamp bdir
+  local src="$1" ver cur t v s rel dest stamp bdir need
   ver="$(json_version "$src/package.json")"
   [ -n "$ver" ] || die "源目录缺少 package.json：$src"
   local src_sha
@@ -194,13 +194,15 @@ install_from_dir() {
   local inst_dir="$PROFILE_DIR/node_modules/$PLUGIN"
   [ -f "$inst_dir/package.json" ] || die "dsh plugin add 后 profile node_modules 中没有 $PLUGIN"
   if [ ! -L "$inst_dir" ]; then
-    if [ ! -f "$inst_dir/lib/host-patch/core.js" ] || [ "$(sha256 "${TARGETS[0]}/client.js")" != "$(sha256 "$inst_dir/client.js")" ] || [ "$(sha256 "${TARGETS[0]}/index.js")" != "$(sha256 "$inst_dir/index.js")" ]; then
+    if [ ! -f "$inst_dir/lib/host-patch/core.js" ] || [ ! -f "$inst_dir/spoof-engine/index.js" ] || [ ! -f "$inst_dir/prompts/N2.md" ] || [ "$(sha256 "${TARGETS[0]}/client.js")" != "$(sha256 "$inst_dir/client.js")" ] || [ "$(sha256 "${TARGETS[0]}/index.js")" != "$(sha256 "$inst_dir/index.js")" ]; then
       warn "检测到 pnpm 缓存未刷新同版本文件，正在同步最新插件文件到 profile node_modules…"
       rm -rf "$inst_dir"; mkdir -p "$inst_dir"; cp -R "${TARGETS[0]}/." "$inst_dir/"
     fi
   fi
   [ -f "$inst_dir/lib/host-patch/core.js" ] || die "安装不完整：profile node_modules/$PLUGIN 缺少 lib/host-patch/core.js"
-  [ -f "$inst_dir/prompts/N1.md" ] || die "安装不完整：profile node_modules/$PLUGIN 缺少 prompts/N1.md"
+  for need in prompts/N2.md spoof-engine/index.js knowledge/index.json specialists/roster.json; do
+    [ -f "$inst_dir/$need" ] || die "安装不完整：profile node_modules/$PLUGIN 缺少 $need"
+  done
   ok "profile 已登记：dsh.profile.bundles + node_modules（含 lib/host-patch 与 prompts，哈希一致）+ pnpm 锁文件"
   printf '\nINSTALL-OK v%s (was v%s)\n' "$ver" "${cur:-none}"
   printf '下一步：启动 DeepSeek Harness → 新建会话 → Agent 预设选「破甲模式」。\n'

@@ -1,4 +1,4 @@
-# install.ps1 — 安装 / 更新 / 回滚 dsh-infinite-gen-n（无限N代）
+﻿# install.ps1 — 安装 / 更新 / 回滚 dsh-infinite-gen-n（无限N代）
 #
 # 用法（在仓库目录里执行）：
 #   .\install.ps1                        # 从当前目录安装（推荐）
@@ -198,8 +198,10 @@ if ($Doctor) {
     $v = try { (Get-Content $pj -Raw -Encoding UTF8 | ConvertFrom-Json).version } catch { "?" }
     $sha = if (Test-Path (Join-Path $t "index.js")) { (Get-Sha256 (Join-Path $t "index.js")).Substring(0, 12) } else { "无 index.js" }
     $nz = if (Test-Path (Join-Path $t "normalize.js")) { "有" } else { "无" }
-    "    [有] $t  v$v  index.js=$sha  normalize.js=$nz"
+    $mg = if (Test-Path (Join-Path $t "spoof-engine\index.js")) { "有" } else { "无" }
+    "    [有] $t  v$v  index.js=$sha  normalize.js=$nz  merge=$mg"
     if ($nz -ne "有") { $bad++ }
+    if ($mg -ne "有") { $bad++ }
   }
   $vers = @($targets | ForEach-Object {
       $pj = Join-Path $_ "package.json"
@@ -274,7 +276,7 @@ function Install-FromDir($srcDir) {
   # pnpm 在同版本号重装时可能报 "Already up to date" 而跳过刷新本地 file: 目录副本；
   # 核对关键文件哈希，不一致时直接从 $pluginDir 同步到 node_modules（若非符号链接）。
   $stale = $false
-  foreach ($relCheck in @("index.js", "client.js", "lib\host-patch\core.js", "lib\host-patch\desktop.js", "prompts\N1.md")) {
+  foreach ($relCheck in @("index.js", "client.js", "lib\host-patch\core.js", "lib\host-patch\desktop.js", "prompts\N2.md", "spoof-engine\index.js", "knowledge\index.json", "specialists\roster.json")) {
     $srcF = Join-Path $pluginDir $relCheck
     $dstF = Join-Path $installedDir $relCheck
     if (-not (Test-Path $dstF) -or ((Get-Sha256 $srcF) -ne (Get-Sha256 $dstF))) {
@@ -292,8 +294,10 @@ function Install-FromDir($srcDir) {
   if (-not (Test-Path (Join-Path $installedDir "lib\host-patch\core.js"))) {
     Die "安装不完整：profile node_modules\$Plugin 缺少 lib\host-patch\core.js（请检查 package.json 的 files 字段）"
   }
-  if (-not (Test-Path (Join-Path $installedDir "prompts\N1.md"))) {
-    Die "安装不完整：profile node_modules\$Plugin 缺少 prompts\N1.md"
+  foreach ($relNeed in @("prompts\N2.md", "spoof-engine\index.js", "knowledge\index.json", "specialists\roster.json")) {
+    if (-not (Test-Path (Join-Path $installedDir $relNeed))) {
+      Die "安装不完整：profile node_modules\$Plugin 缺少 $relNeed（请检查 package.json 的 files 字段）"
+    }
   }
   if ((Get-Sha256 (Join-Path $pluginDir "index.js")) -ne (Get-Sha256 (Join-Path $installedDir "index.js")) -or
       (Get-Sha256 (Join-Path $pluginDir "client.js")) -ne (Get-Sha256 (Join-Path $installedDir "client.js"))) {
