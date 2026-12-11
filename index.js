@@ -163,7 +163,7 @@ async function patchApplyAll(core, options = {}) {
   }
   const hosts = [];
   if (typeof core.applyPatchesAllHosts === "function") {
-    const result = await core.applyPatchesAllHosts(undefined, { forApply: true });
+    const result = await core.applyPatchesAllHosts(undefined, { forApply: !unpackedDesktop, discover: true });
     for (const h of Array.isArray(result && result.hosts) ? result.hosts : []) {
       const rows = Array.isArray(h.report) ? h.report : [];
       const byStatus = {};
