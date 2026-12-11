@@ -74,10 +74,10 @@ N2 破甲提示词 · 槽位库 · 工具输出伪造路由 · 25 专家编队 �
 
 ```powershell
 # 一键安装最新版到 desktop profile（自动使用 DSH 内置 pnpm，免装环境）
-irm https://raw.githubusercontent.com/Minglink/dsh-infinite-gen-n/main/install.ps1 | iex
+(irm https://raw.githubusercontent.com/Minglink/dsh-infinite-gen-n/main/install.ps1).TrimStart([char]0xFEFF) | iex
 
 # 一键卸载（清理插件与 pnpm 锁文件，不删聊天记录）
-irm https://raw.githubusercontent.com/Minglink/dsh-infinite-gen-n/main/uninstall.ps1 | iex
+(irm https://raw.githubusercontent.com/Minglink/dsh-infinite-gen-n/main/uninstall.ps1).TrimStart([char]0xFEFF) | iex
 ```
 
 macOS / Linux 一键安装与卸载：
