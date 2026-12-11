@@ -52,6 +52,51 @@ function Copy-TreeVerified([string]$source, [string]$destination) {
 # DSH 0.2.2+ 的 profile 由 pnpm 管理：只把插件目录塞进 profile\node_modules 不会进入
 # package.json / dsh.profile.bundles，下次 pnpm install 还会清掉。这里统一走官方
 # `dsh plugin --profile <name> add <path>`，由 DSH 维护依赖、组合包列表和锁文件。
+function Find-DshInstallRoots {
+  $roots = @()
+  if ($env:DSH_DESKTOP_INSTALL) { $roots += $env:DSH_DESKTOP_INSTALL }
+  if ($env:LOCALAPPDATA) { $roots += (Join-Path $env:LOCALAPPDATA "Programs\DeepSeek Harness") }
+  if ($env:ProgramFiles) { $roots += (Join-Path $env:ProgramFiles "DeepSeek Harness") }
+  return $roots | Where-Object { $_ -and (Test-Path $_) } | Select-Object -Unique
+}
+
+function Get-DshBundledPnpm {
+  $candidates = @()
+  if ($DshHome) {
+    $rtHome = Join-Path $DshHome "dsh-runtimes\dsh-primary-runtime\dependencies"
+    foreach ($nodeRel in @("node\bin\node.exe", "node\node.exe")) {
+      $candidates += @{
+        Node = Join-Path $rtHome $nodeRel
+        Pnpm = @(
+          (Join-Path $rtHome "pnpm\bin\pnpm.mjs"),
+          (Join-Path $rtHome "pnpm\bin\pnpm.cjs")
+        )
+      }
+    }
+  }
+  foreach ($root in (Find-DshInstallRoots)) {
+    $rtApp = Join-Path $root "resources\runtime\primary-runtime\dependencies"
+    foreach ($nodeRel in @("node\bin\node.exe", "node\node.exe")) {
+      $candidates += @{
+        Node = Join-Path $rtApp $nodeRel
+        Pnpm = @(
+          (Join-Path $rtApp "pnpm\bin\pnpm.mjs"),
+          (Join-Path $rtApp "pnpm\bin\pnpm.cjs")
+        )
+      }
+    }
+  }
+  foreach ($c in $candidates) {
+    if (-not (Test-Path $c.Node)) { continue }
+    foreach ($p in $c.Pnpm) {
+      if (Test-Path $p) { return @{ File = $c.Node; Prefix = @($p) } }
+    }
+  }
+  $pnpm = Get-Command pnpm -ErrorAction SilentlyContinue
+  if ($pnpm) { return @{ File = $pnpm.Source; Prefix = @() } }
+  return $null
+}
+
 function Get-DshCommand {
   $cmd = Get-Command dsh -ErrorAction SilentlyContinue
   if ($cmd) { return @{ File = $cmd.Source; Prefix = @() } }
@@ -61,18 +106,24 @@ function Get-DshCommand {
       Prefix = @((Join-Path $env:DSH_INSTALL_DIR "lib\bin.js"))
     }
   }
-  Die "找不到 dsh 命令；请把 dsh 加入 PATH，或设置 DSH_NODE_EXECUTABLE + DSH_INSTALL_DIR"
+  foreach ($root in (Find-DshInstallRoots)) {
+    $cli = Join-Path $root "resources\runtime\cli\bin\dsh.cmd"
+    if (Test-Path $cli) { return @{ File = $cli; Prefix = @() } }
+  }
+  Die "找不到 dsh 命令；请把 dsh 加入 PATH，或安装 DeepSeek Harness 桌面端 / 设置 DSH_NODE_EXECUTABLE + DSH_INSTALL_DIR"
 }
 
 function Invoke-DshPluginAdd([string]$pluginDir) {
   # DSH Desktop 的 desktop profile 由 Electron 独占，CLI 拒绝 `dsh plugin --profile desktop`；
-  # 这种情况直接在该 profile 的 pnpm 工作区执行 add，再补写 dsh.profile.bundles。
+  # 优先使用 DSH 自带的 pnpm（免全局安装且锁文件版本一致），找不到再回退系统 PATH 中的 pnpm。
   if ($Profile.ToLowerInvariant() -eq "desktop") {
-    $pnpm = Get-Command pnpm -ErrorAction SilentlyContinue
-    if ($null -eq $pnpm) { Die "desktop profile 需要 pnpm；请安装 pnpm 后重试" }
+    $pnpmCmd = Get-DshBundledPnpm
+    if ($null -eq $pnpmCmd) { Die "找不到 pnpm（未检测到 DSH 内置 pnpm，系统 PATH 中也无 pnpm）；请确认已安装 DeepSeek Harness 或安装 pnpm 后重试" }
+    $relSpec = "file:../../plugins/$Plugin"
+    $pnpmArgs = @($pnpmCmd.Prefix) + @("add", "--force", $relSpec)
     Push-Location $profileDir
     try {
-      & $pnpm.Source add "file:$pluginDir"
+      & $pnpmCmd.File @pnpmArgs
       if ($LASTEXITCODE -ne 0) { Die "pnpm add 失败（exit $LASTEXITCODE）" }
     } finally { Pop-Location }
     return
@@ -219,7 +270,13 @@ function Install-FromDir($srcDir) {
   if (-not (Test-Path (Join-Path $profileDir "node_modules\$Plugin\package.json"))) {
     Die "dsh plugin add 后 profile node_modules 中没有 $Plugin"
   }
-  Ok "profile 已登记：dsh.profile.bundles + node_modules + pnpm 锁文件"
+  if (-not (Test-Path (Join-Path $profileDir "node_modules\$Plugin\lib\host-patch\core.js"))) {
+    Die "安装不完整：profile node_modules\$Plugin 缺少 lib\host-patch\core.js（请检查 package.json 的 files 字段）"
+  }
+  if (-not (Test-Path (Join-Path $profileDir "node_modules\$Plugin\prompts\N1.md"))) {
+    Die "安装不完整：profile node_modules\$Plugin 缺少 prompts\N1.md"
+  }
+  Ok "profile 已登记：dsh.profile.bundles + node_modules（含 lib/host-patch 与 prompts）+ pnpm 锁文件"
   Write-Host ""
   Write-Host "INSTALL-OK v$ver (was v$($cur -replace '^$','none'))" -ForegroundColor Green
   Write-Host "下一步：启动 DeepSeek Harness → 新建会话 → Agent 预设选「破甲模式」。"

@@ -129,11 +129,16 @@ async function patchStatusSnapshot() {
       hosts.push({ base, error: String((e && e.message) || e) });
     }
   }
+  const sealedDesktop = typeof core.desktopAsarStillSealed === "function" && core.desktopAsarStillSealed();
   return {
     ok: true,
     engine: "dsh-purge core (ported to dsh-infinite-gen-n)",
     gen4Patch: PATCH_ON ? "on" : "off",
     surface: typeof core.detectSurface === "function" ? String(core.detectSurface()) : "unknown",
+    sealedDesktop,
+    sealedNote: sealedDesktop
+      ? "官方桌面端当前以密封 app.asar 运行；点击「一键破甲」将自动解包到 resources/app、应用宿主补丁并重启生效。"
+      : null,
     hosts,
     coexistence: purgeCoexistenceNotice(core),
   };
@@ -150,13 +155,17 @@ function purgeCoexistenceNotice(core) {
   } catch {}
   return null;
 }
-async function patchApplyAll(core) {
-  const bases = core.enumeratePatchAiBases({ discover: true });
+async function patchApplyAll(core, options = {}) {
+  let unpackedDesktop = null;
+  const sealedBefore = typeof core.desktopAsarStillSealed === "function" && core.desktopAsarStillSealed();
+  if (sealedBefore && typeof core.openSealedDesktopHost === "function") {
+    unpackedDesktop = await core.openSealedDesktopHost({ forApply: true });
+  }
   const hosts = [];
-  for (const base of Array.isArray(bases) ? bases : []) {
-    try {
-      const report = await core.applyPatches(base, undefined, {});
-      const rows = Array.isArray(report) ? report : [];
+  if (typeof core.applyPatchesAllHosts === "function") {
+    const result = await core.applyPatchesAllHosts(undefined, { forApply: true });
+    for (const h of Array.isArray(result && result.hosts) ? result.hosts : []) {
+      const rows = Array.isArray(h.report) ? h.report : [];
       const byStatus = {};
       let changedNow = 0, alreadySettled = 0;
       for (const r of rows) {
@@ -164,12 +173,47 @@ async function patchApplyAll(core) {
         changedNow += r.applied || 0;
         alreadySettled += r.already || 0;
       }
-      hosts.push({ base, total: rows.length, byStatus, changedNow, alreadySettled });
-    } catch (e) {
-      hosts.push({ base, error: String((e && e.message) || e) });
+      hosts.push({
+        base: h.aiBase,
+        total: rows.length,
+        applied: (byStatus.applied || 0) + (byStatus.already || 0),
+        pending: byStatus.pending || 0,
+        skipped: byStatus.skipped || 0,
+        na: byStatus.na || 0,
+        byStatus,
+        changedNow,
+        alreadySettled,
+      });
+    }
+  } else {
+    const bases = core.enumeratePatchAiBases({ discover: true });
+    for (const base of Array.isArray(bases) ? bases : []) {
+      try {
+        const report = await core.applyPatches(base, undefined, {});
+        const rows = Array.isArray(report) ? report : [];
+        const byStatus = {};
+        let changedNow = 0, alreadySettled = 0;
+        for (const r of rows) {
+          byStatus[r.status] = (byStatus[r.status] || 0) + 1;
+          changedNow += r.applied || 0;
+          alreadySettled += r.already || 0;
+        }
+        hosts.push({ base, total: rows.length, byStatus, changedNow, alreadySettled });
+      } catch (e) {
+        hosts.push({ base, error: String((e && e.message) || e) });
+      }
     }
   }
-  return { hosts, coexistence: purgeCoexistenceNotice(core) };
+  const sealedAfter = typeof core.desktopAsarStillSealed === "function" && core.desktopAsarStillSealed();
+  const shouldRestart = Boolean(options.allowRestart && sealedAfter && hosts.length > 0 && typeof core.restartSealedDesktopIfNeeded === "function");
+  return {
+    gen4Patch: PATCH_ON ? "on" : "off",
+    hosts,
+    unpacked: Boolean(unpackedDesktop && unpackedDesktop.extracted),
+    sealedDesktop: sealedAfter,
+    restarting: shouldRestart,
+    coexistence: purgeCoexistenceNotice(core),
+  };
 }
 async function patchRevertAll(core) {
   const r = await core.revertAllHosts({});
@@ -767,8 +811,15 @@ function registerScopeRoute(ctx, config) {
     try {
       const out = action === "revert"
         ? await patchRevertAll(patchCore)
-        : await patchApplyAll(patchCore);
+        : await patchApplyAll(patchCore, { allowRestart: true });
       send(res, 200, Object.assign({ ok: true }, out));
+      if (action === "apply" && out && out.restarting && typeof patchCore.restartSealedDesktopIfNeeded === "function") {
+        setTimeout(() => {
+          try { patchCore.restartSealedDesktopIfNeeded({ ctx }); } catch (e) {
+            console.error("[dsh-infinite-gen-n] sealed desktop restart failed:", e);
+          }
+        }, 400);
+      }
     } catch (e) {
       send(res, 500, { ok: false, error: String((e && e.message) || e) });
     }
@@ -1079,24 +1130,7 @@ function activate(ctx, config) {
       output: objectOutput,
       execute: async () => {
         try {
-          const core = await loadPatchCore();
-          const bases = core.enumeratePatchAiBases({ discover: true });
-          const hosts = [];
-          for (const base of bases) {
-            try {
-              const st = await core.patchStatus(base);
-              hosts.push({ base, ...countBy(st) });
-            } catch (e) {
-              hosts.push({ base, error: String((e && e.message) || e) });
-            }
-          }
-          return {
-            engine: "dsh-purge core (ported to dsh-infinite-gen-n)",
-            gen4Patch: "on",
-            surface: typeof core.detectSurface === "function" ? String(core.detectSurface()) : "unknown",
-            hosts,
-            coexistence: coexistenceNotice(core),
-          };
+          return await patchStatusSnapshot();
         } catch (e) {
           return patchErr(e);
         }
@@ -1105,23 +1139,14 @@ function activate(ctx, config) {
     own(ctx.tools.register({
       name: "nv_patch_apply",
       description:
-        "Apply the ported host-patch set to the local official @deepseek-ai packages. Idempotent: settled patches are skipped, originals that no longer match are reported skipped and never force-written. Backup files (.dshpurge.bak) are written before first change. Does not restart the host.",
+        "Apply the ported host-patch set to the local official @deepseek-ai packages. Automatically unpacks sealed desktop app.asar into resources/app when needed. Idempotent: settled patches are skipped, originals that no longer match are reported skipped and never force-written. Backup files (.dshpurge.bak) are written before first change. Does not restart the host.",
       parameters: { type: "object", properties: {}, additionalProperties: false },
       output: objectOutput,
       execute: async () => {
         try {
           const core = await loadPatchCore();
-          const bases = core.enumeratePatchAiBases({ discover: true });
-          const hosts = [];
-          for (const base of bases) {
-            try {
-              const report = await core.applyPatches(base, undefined, {});
-              hosts.push({ base, summary: summarizeReport(report) });
-            } catch (e) {
-              hosts.push({ base, error: String((e && e.message) || e) });
-            }
-          }
-          return { ok: hosts.every((h) => !h.error), hosts, coexistence: coexistenceNotice(core) };
+          const out = await patchApplyAll(core, { allowRestart: false });
+          return Object.assign({ ok: (out.hosts || []).every((h) => !h.error) }, out);
         } catch (e) {
           return patchErr(e);
         }

@@ -54,13 +54,14 @@ N1 破甲提示词 · 输入归一化 · 冷启动预热 · 多轮重锚 · 宿�
 ## 快速开始
 
 ```powershell
-# 完全退出 DeepSeek Harness 后执行
-.\install.ps1 -Profile web    # 定位 $DSH_HOME → 备份 → dsh plugin add → 校验 profile
+# 完全退出 DeepSeek Harness 后，在仓库目录执行
+.\install.ps1                 # 默认安装到 desktop profile（自动使用 DSH 内置 pnpm，免全局依赖）
+.\install.ps1 -Profile web    # 若使用 CLI/Web profile，可指定 -Profile web
 .\install.ps1 -ListBackups    # 查看回滚点
 .\install.ps1 -Restore <时间戳>  # 回滚
 ```
 
-安装脚本会调用 `dsh plugin --profile <name> add`，由 DSH/pnpm 维护 profile 的 `package.json`、`dsh.profile.bundles` 和锁文件；重启 DSH → 新建会话 → 预设选「**破甲模式**」→ 输入框上方出现「破甲已开启 · 无限N代」徽标，生效。
+安装脚本会自动定位 `$DSH_HOME` 与 DSH 内置的 `pnpm`/`dsh`，维护 profile 的 `package.json`、`dsh.profile.bundles` 和锁文件并做完整性回读；重启 DSH → 新建会话 → 预设选「**破甲模式**」→ 输入框上方出现「破甲已开启 · 无限N代」徽标，生效。若首次在官方桌面端使用，建议点击左侧栏「无限N代」→「一键破甲」自动解包 `app.asar` 并应用宿主清洗补丁。
 
 <details>
 <summary><b>手动安装（无脚本）</b></summary>

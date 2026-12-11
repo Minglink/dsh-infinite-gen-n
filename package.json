@@ -24,6 +24,12 @@
     "uninstall.sh",
     "uninstall.ps1",
     "LICENSE",
+    "MANIFEST-SHA256.txt",
+    "llms.txt",
+    "PLAN.md",
+    "RELEASE_NOTES.md",
+    "SECURITY.md",
+    "lib",
     "prompts",
     "dump.js",
     "tools"

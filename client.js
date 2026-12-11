@@ -307,7 +307,8 @@ window.__ModuleLoader__.load({
         setResult(null);
         postArmor(action, function (d) {
           if (d && d.ok) {
-            setResult(action === "apply" ? "✓ 破甲完成！重启 DSH 后生效。"
+            setResult(action === "apply"
+              ? (d.restarting ? "✓ 破甲完成！正在自动重启 DSH 切换解包目录生效…" : "✓ 破甲完成！重启 DSH 后生效。")
               : "✓ 已还原！重启 DSH 后生效。");
             setSt(d);
           } else {
@@ -347,6 +348,12 @@ window.__ModuleLoader__.load({
             on ? "● 可完善" : "○ 完善功能已关闭"),
           react.createElement("p", { style: Object.assign({}, MUTED, { margin: 0 }) },
             "完善前会自动备份原文件；重复点击没有副作用；完善不用重启电脑，重启 DSH 就生效。")),
+        st.sealedDesktop && (!st.hosts || st.hosts.length === 0)
+          ? react.createElement("div", { style: CARD, borderColor: "#f59e0b" },
+              react.createElement("p", { style: TITLE }, "官方桌面端（密封 app.asar）"),
+              react.createElement("p", { style: { margin: 0 } },
+                st.sealedNote || "当前桌面端尚未解包 app.asar，点击下方「一键破甲」将自动解包并应用宿主补丁，随后重启生效。"))
+          : null,
         (st.hosts || []).map(function (h, i) {
           if (h.error) {
             return react.createElement("div", { key: i, style: CARD },

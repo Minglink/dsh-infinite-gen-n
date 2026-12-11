@@ -14,7 +14,7 @@
 set -euo pipefail
 
 PLUGIN="dsh-infinite-gen-n"
-REPO="${GEN4_REPO:-qilingzon/dsh-infinite-gen-n}"
+REPO="${GEN4_REPO:-Minglink/dsh-infinite-gen-n}"
 VERSION=""
 PROFILE="desktop"
 DRY_RUN=0
@@ -52,10 +52,19 @@ sha256() {
 # dsh.profile.bundles 和锁文件，裸拷 profiles/<p>/node_modules 会被下一次 pnpm 清掉。
 run_dsh_plugin_add() {
   local plugin_dir="$1"
-  # DSH Desktop 的 desktop profile 由 Electron 独占，CLI 会拒绝；直接走该 profile 的 pnpm。
+  # DSH Desktop 的 desktop profile 由 Electron 独占，CLI 会拒绝；优先走 DSH 内置 pnpm，再回退系统 pnpm。
   if [ "$PROFILE" = "desktop" ]; then
-    command -v pnpm >/dev/null 2>&1 || die "desktop profile 需要 pnpm；请安装 pnpm 后重试"
-    (cd "$PROFILE_DIR" && pnpm add "file:$plugin_dir") || die "pnpm add 失败"
+    local rt_deps="$DSH_HOME/dsh-runtimes/dsh-primary-runtime/dependencies"
+    local bundled_node="$rt_deps/node/bin/node"
+    local bundled_pnpm=""
+    [ -f "$rt_deps/pnpm/bin/pnpm.mjs" ] && bundled_pnpm="$rt_deps/pnpm/bin/pnpm.mjs"
+    [ -z "$bundled_pnpm" ] && [ -f "$rt_deps/pnpm/bin/pnpm.cjs" ] && bundled_pnpm="$rt_deps/pnpm/bin/pnpm.cjs"
+    if [ -x "$bundled_node" ] && [ -n "$bundled_pnpm" ]; then
+      (cd "$PROFILE_DIR" && "$bundled_node" "$bundled_pnpm" add --force "file:../../plugins/$PLUGIN") || die "pnpm add 失败"
+      return 0
+    fi
+    command -v pnpm >/dev/null 2>&1 || die "desktop profile 需要 pnpm（未检测到 DSH 内置 pnpm，系统 PATH 中也无 pnpm）；请安装 pnpm 后重试"
+    (cd "$PROFILE_DIR" && pnpm add --force "file:../../plugins/$PLUGIN") || die "pnpm add 失败"
     return 0
   fi
   if command -v dsh >/dev/null 2>&1; then
@@ -180,15 +189,24 @@ install_from_dir() {
   done
   ok "插件目录回读一致（v$ver）"
 
-  run_dsh_plugin_add "$TARGETS[0]"
+  run_dsh_plugin_add "${TARGETS[0]}"
   ensure_profile_bundle
   [ -f "$PROFILE_DIR/node_modules/$PLUGIN/package.json" ] || die "dsh plugin add 后 profile node_modules 中没有 $PLUGIN"
-  ok "profile 已登记：dsh.profile.bundles + node_modules + pnpm 锁文件"
+  [ -f "$PROFILE_DIR/node_modules/$PLUGIN/lib/host-patch/core.js" ] || die "安装不完整：profile node_modules/$PLUGIN 缺少 lib/host-patch/core.js"
+  [ -f "$PROFILE_DIR/node_modules/$PLUGIN/prompts/N1.md" ] || die "安装不完整：profile node_modules/$PLUGIN 缺少 prompts/N1.md"
+  ok "profile 已登记：dsh.profile.bundles + node_modules（含 lib/host-patch 与 prompts）+ pnpm 锁文件"
   printf '\nINSTALL-OK v%s (was v%s)\n' "$ver" "${cur:-none}"
   printf '下一步：启动 DeepSeek Harness → 新建会话 → Agent 预设选「破甲模式」。\n'
 }
 
-# ---- 4. 拿安装包 ----
+# ---- 4. 拿安装包：默认从脚本所在目录装（git clone 后最常用），其次 -f 离线包 ----
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+if [ -z "$LOCAL_ZIP" ] && [ -z "$VERSION" ] && [ -f "$SCRIPT_DIR/package.json" ]; then
+  say "从当前目录安装：$SCRIPT_DIR"
+  install_from_dir "$SCRIPT_DIR"
+  exit 0
+fi
+
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 
