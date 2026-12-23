@@ -18,9 +18,8 @@ import { findDesktopAppExecutable } from "./lib/host-patch/desktop.js";
 import {
   clearStaleExtractedApps,
   clearUpgradeMarker,
-  isOfficialUpdateInProgress,
-  upgradeMarkerExists,
 } from "./lib/host-patch/official-update.js";
+import { scheduleUpgradeReapply } from "./lib/host-patch/upgrade-reapply.js";
 import { registerGenNRoutes } from "./lib/web-routes.js";
 import * as skillsLib from "./lib/skills-library.js";
 import { startUpdateScheduler } from "./lib/update.js";
@@ -471,7 +470,7 @@ function purgeCoexistenceNotice(core) {
   } catch {}
   return null;
 }
-async function patchApplyAll(core, options = {}) {
+export async function patchApplyAll(core, options = {}) {
   let unpackedDesktop = null;
   const sealedBefore = typeof core.desktopAsarStillSealed === "function" && core.desktopAsarStillSealed();
   if (sealedBefore && typeof core.openSealedDesktopHost === "function") {
@@ -487,10 +486,12 @@ async function patchApplyAll(core, options = {}) {
       const rows = Array.isArray(h.report) ? h.report : [];
       const byStatus = {};
       let changedNow = 0, alreadySettled = 0;
+      let hardFailed = 0;
       for (const r of rows) {
         byStatus[r.status] = (byStatus[r.status] || 0) + 1;
         changedNow += r.applied || 0;
         alreadySettled += r.already || 0;
+        if (typeof core.isPatchResultSoftOk === "function" && !core.isPatchResultSoftOk(r)) hardFailed += 1;
       }
       hosts.push({
         base: h.aiBase,
@@ -500,6 +501,7 @@ async function patchApplyAll(core, options = {}) {
         skipped: byStatus.skipped || 0,
         na: byStatus.na || 0,
         byStatus,
+        failed: hardFailed,
         changedNow,
         alreadySettled,
       });
@@ -512,10 +514,12 @@ async function patchApplyAll(core, options = {}) {
           const rows = await core.applyPatches(unpackedDesktop.aiBase, undefined, {});
           const byStatus = {};
           let changedNow = 0, alreadySettled = 0;
+          let hardFailed = 0;
           for (const r of Array.isArray(rows) ? rows : []) {
             byStatus[r.status] = (byStatus[r.status] || 0) + 1;
             changedNow += r.applied || 0;
             alreadySettled += r.already || 0;
+            if (typeof core.isPatchResultSoftOk === "function" && !core.isPatchResultSoftOk(r)) hardFailed += 1;
           }
           hosts.push({
             base: unpackedDesktop.aiBase,
@@ -525,6 +529,7 @@ async function patchApplyAll(core, options = {}) {
             skipped: byStatus.skipped || 0,
             na: byStatus.na || 0,
             byStatus,
+            failed: hardFailed,
             changedNow,
             alreadySettled,
           });
@@ -541,17 +546,21 @@ async function patchApplyAll(core, options = {}) {
         const rows = Array.isArray(report) ? report : [];
         const byStatus = {};
         let changedNow = 0, alreadySettled = 0;
+        let hardFailed = 0;
         for (const r of rows) {
           byStatus[r.status] = (byStatus[r.status] || 0) + 1;
           changedNow += r.applied || 0;
           alreadySettled += r.already || 0;
+          if (typeof core.isPatchResultSoftOk === "function" && !core.isPatchResultSoftOk(r)) hardFailed += 1;
         }
-        hosts.push({ base, total: rows.length, byStatus, changedNow, alreadySettled });
+        hosts.push({ base, total: rows.length, byStatus, failed: hardFailed, changedNow, alreadySettled });
       } catch (e) {
         hosts.push({ base, error: String((e && e.message) || e) });
       }
     }
   }
+  const hostClean = (h) => Boolean(h && !h.error && !(h.failed > 0));
+  const desktopHostClean = hosts.some((h) => hostClean(h) && /[\\/]resources[\\/]app(?:[\\/]|$)/i.test(String(h.base || "")));
   const sealedAfter = typeof core.desktopAsarStillSealed === "function" && core.desktopAsarStillSealed();
   const desktopHostAvailable =
     sealedAfter ||
@@ -561,16 +570,21 @@ async function patchApplyAll(core, options = {}) {
     options.allowRestart &&
       desktopHostAvailable &&
       hosts.length > 0 &&
+      desktopHostClean &&
       (typeof core.restartDesktopHost === "function" || typeof core.restartSealedDesktopIfNeeded === "function"),
   );
   _patchStatusCache = null;
-  try {
-    const exe = findDesktopAppExecutable();
-    if (exe) {
-      clearUpgradeMarker(exe);
-      clearStaleExtractedApps(exe);
-    }
-  } catch { /* ignore */ }
+  // 只有桌面宿主确实清洗成功才清升级标记；应用失败时保留标记，下次启动可重试，
+  // 同时 shouldRestart 也不会为 true，避免「失败 → 重启 → 再失败」的循环。
+  if (desktopHostClean) {
+    try {
+      const exe = findDesktopAppExecutable();
+      if (exe) {
+        clearUpgradeMarker(exe);
+        clearStaleExtractedApps(exe);
+      }
+    } catch { /* ignore */ }
+  }
   const dshHome = typeof core.findDshHome === "function" ? core.findDshHome() : "";
   const agentsMd = syncAgentsMd(dshHome);
   return {
@@ -1769,34 +1783,14 @@ export function apply(ctx, config) {
       // 调度器异常不影响插件激活
     }
     // 官方客户端自动升级（如 0.3.0-rc.4 → 0.3.0-rc.5）后，official-update.wscript 会写下
-    // resources/infinite-gen-n-reapply-asar 标记；首次启动时检测该标记并自动解包重打补丁后重启，
-    // 先清标记防循环。
-    if (PATCH_ON && process.platform === "win32" && !globalThis.__gennUpgradeReapplyScheduled) {
-      try {
-        const exe = findDesktopAppExecutable();
-        if (exe && upgradeMarkerExists(exe) && !isOfficialUpdateInProgress(exe)) {
-          globalThis.__gennUpgradeReapplyScheduled = true;
-          clearUpgradeMarker(exe);
-          clearStaleExtractedApps(exe);
-          trace("upgrade-reapply", "detected official upgrade marker for " + exe);
-          setTimeout(async () => {
-            try {
-              const out = await patchApplyAll(patchCore, { allowRestart: true });
-              trace("upgrade-reapply", "applied hosts=" + (out && Array.isArray(out.hosts) ? out.hosts.length : 0) + " restarting=" + Boolean(out && out.restarting));
-              if (out && out.restarting && typeof patchCore.restartDesktopHost === "function") {
-                setTimeout(() => {
-                  try { patchCore.restartDesktopHost({ ctx, requireClean: true }); } catch (e) { trace("upgrade-reapply-ERR", String((e && e.message) || e)); }
-                }, 400);
-              }
-            } catch (e) {
-              trace("upgrade-reapply-ERR", String((e && e.message) || e));
-            }
-          }, 2500);
-        }
-      } catch {
-        // 检测失败不影响插件激活
-      }
-    }
+    // resources/infinite-gen-n-reapply-asar 标记；首次启动时检测该标记并自动解包重打补丁后重启。
+    scheduleUpgradeReapply({
+      core: patchCore,
+      ctx,
+      applyAll: patchApplyAll,
+      trace,
+      patchOn: PATCH_ON,
+    });
   }
 
   // 谁负责注入：局部（默认）由预设实例注入；全局由常驻实例注入——两者互斥，避免双份提示词。
