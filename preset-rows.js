@@ -45,6 +45,11 @@ const HAS_OFFICE = optionalEnabled("GENN_OFFICE", "@deepseek-ai/dsh-tool-office"
 const HAS_DOCUMENT = optionalEnabled("GENN_DOCUMENT", "@deepseek-ai/dsh-tool-document");
 const HAS_CORDIS = optionalEnabled("GENN_CORDIS", "@deepseek-ai/dsh-tool-cordis");
 const HAS_SCHEDULE = optionalEnabled("GENN_SCHEDULE", "@deepseek-ai/dsh-tool-schedule");
+// DSH 0.4.0-alpha.1 no longer ships the PTC workflow pair. Keep them only
+// when both packages resolve; otherwise an enabled row makes the whole preset
+// fail with "<package>: never started" and the preset disappears from the UI.
+const HAS_WORKFLOW = optionalEnabled("GENN_WORKFLOW", "@deepseek-ai/dsh-workflow-ptc")
+  && optionalEnabled("GENN_WORKFLOW", "@deepseek-ai/dsh-tool-workflow");
 
 function _rowFnv(s) {
   let h = 0x811c9dc5;
@@ -218,13 +223,15 @@ export const ROWS = [
       {
         "id": "workflow-ptc",
         "name": "@deepseek-ai/dsh-workflow-ptc",
+        "disabled": !HAS_WORKFLOW,
         "config": {
           "provider": "spawn"
         }
       },
       {
         "id": "tool-workflow",
-        "name": "@deepseek-ai/dsh-tool-workflow"
+        "name": "@deepseek-ai/dsh-tool-workflow",
+        "disabled": !HAS_WORKFLOW
       }
     ]
   },

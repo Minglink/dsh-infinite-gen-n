@@ -1,3 +1,11 @@
+# v3.1.7 — 兼容 DeepSeek Harness 0.4.0-alpha.1
+
+- **修复「宿主未解包」循环**：0.4 将系统提示词里的身份文案改为默认关闭的 `includeHarnessIdentity` 开关，`hostPromptKeepsInject` 的旧字面量检查仍把它判为未清洗，导致 `restartOfficialHarness` 跳过、`app.asar` 未移走。现识别 guarded default-off 形式并通过重启判定。
+- **修复破甲预设被隐藏**：0.4 不再内置 `@deepseek-ai/dsh-workflow-ptc` 与 `@deepseek-ai/dsh-tool-workflow`，旧 `preset-rows.js` 仍启用两行会让整个预设触发 `never started`。现按包可用性自动禁用这两行，保留旧版能力。
+- **兼容范围与版本**：`engines.@deepseek-ai/dsh` 放宽至 `>=0.2.0-rc.1 <0.5.0-0`，版本号升至 `3.1.7`。
+
+---
+
 # v3.1.6 — 全面适配 DeepSeek Harness 0.3.0-rc.5、官方升级自动回写补丁、UI 热区修复与预热触发收紧
 
 - **适配 DeepSeek Harness `0.3.0-rc.5`**：全量实机核验 79 项核心宿主补丁（含 `#45` 更新交接、`#82/#83/#84` 桌面宿主护栏、`#94` `defaultEffort` 钉 `Low`）、全部 4 个 UI 槽位与 5 档预设注册。
