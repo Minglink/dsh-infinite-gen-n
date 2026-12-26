@@ -5,8 +5,10 @@ var resources = __RESOURCES_JSON__;
 var installDir = __INSTALL_DIR_JSON__;
 if (installDir.length > 3) installDir = installDir.replace(/[\\\/]+$/, '');
 var logPath = __LOG_JSON__;
+// [infinite-gen-n] #95 keep the helper and installer CWD outside installDir.
 var fso = new ActiveXObject('Scripting.FileSystemObject');
 var sh = new ActiveXObject('WScript.Shell');
+var neutralCwd = fso.GetSpecialFolder(2).Path;
 var wmi = GetObject('winmgmts:\\\\.\\root\\cimv2');
 function z(n) { return (n < 10 ? '0' : '') + n; }
 function stamp() { var d = new Date(); return d.getFullYear() + '-' + z(d.getMonth() + 1) + '-' + z(d.getDate()) + 'T' + z(d.getHours()) + ':' + z(d.getMinutes()) + ':' + z(d.getSeconds()); }
@@ -79,6 +81,23 @@ function releaseLock() {
 log('update-begin');
 acquireLock();
 try {
+  // [infinite-gen-n] #95 DSH's main process runs with CWD = installDir. A Windows
+  // process inherits that CWD, and MoveFileExW(installDir, installDir.old-{GUID})
+  // fails with Win32 error 32 while any live process still holds it. Move this
+  // wscript process (and the installer it launches) to the neutral TEMP directory
+  // before killing DSH or running the installer. Fail closed before killing DSH.
+  try {
+    var inheritedCwd = String(sh.CurrentDirectory);
+    var neutralCwdNorm = normPath(neutralCwd);
+    if (samePath(neutralCwdNorm, installRootNorm) || neutralCwdNorm.indexOf(installRootNorm + '\\') === 0) {
+      throw new Error('neutral cwd is inside installDir');
+    }
+    sh.CurrentDirectory = neutralCwd;
+    log('cwd ' + inheritedCwd + ' -> ' + String(sh.CurrentDirectory));
+  } catch (cwdErr) {
+    log('cwd-ERR ' + (cwdErr && cwdErr.message ? cwdErr.message : cwdErr));
+    throw cwdErr;
+  }
   WScript.Sleep(800);
   var stopped = killHarness(20000);
   log('pids ' + stopped.initial.join(','));
